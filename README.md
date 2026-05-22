@@ -129,8 +129,48 @@ Single tool (`search_books_metadata`). Goal: understand the raw `tool_use` / `to
 ### Phase 2 — Multi-tool agent
 All 4 tools: `search_books_metadata`, `list_books`, `get_book`, `search_book_contents`. Goal: watch Claude chain tools autonomously and see how it decides between them.
 
-### Phase 3 — Production-quality agent
+### Phase 3 — Production-quality agent ✓
 Cited answers, edge case handling, structured output.
+
+### Phase 4 — Web UI with streaming (current)
+A persistent, interactive agent served over HTTP with a browser chat UI.
+
+```bash
+python web_server.py
+# open http://localhost:8011
+```
+
+**What's new over the CLI agent:**
+
+**Streaming** — the CLI agent (`agent.py`) blocks until the full answer is ready, then prints it. The web agent uses `AsyncAnthropic` and streams tokens to the browser as they arrive via Server-Sent Events (SSE). Claude's response appears word by word in real time.
+
+**Sessions** — the CLI agent is stateless; each run starts fresh. The web server keeps a `sessions` dict mapping a session ID (stored in the browser's `localStorage`) to a `messages` list. Conversation history persists across multiple questions until you start a new chat.
+
+**Async** — `agent.py` uses the synchronous `anthropic.Anthropic()` client. `web_server.py` uses `anthropic.AsyncAnthropic()` so streaming doesn't block the server's event loop. Tool execution (which uses `httpx`, a sync library) is offloaded to a thread pool via `asyncio.to_thread()`.
+
+**Architecture:**
+
+```
+Browser (chat UI — static/index.html)
+    ↕  POST /chat/{session_id}  (SSE stream)
+web_server.py  (FastAPI — sessions, async streaming loop)
+    ↕  Python import
+tools.py  (tool schemas + execution functions — unchanged)
+    ↕  HTTP
+bookshelf REST API  (port 8010)
+    ↕  disk
+ChromaDB + SQLite
+```
+
+**SSE event types the server sends to the browser:**
+
+| Event type | When | Payload |
+|---|---|---|
+| `text` | Each streamed token from Claude | `{content: "..."}` |
+| `tool_call` | Claude invokes a tool | `{name: "search_book_contents", input: {...}}` |
+| `tool_result` | Tool execution completes | `{name: "...", is_error: bool}` |
+| `done` | Agent finished | — |
+| `error` | Unexpected stop or max iterations | `{content: "..."}` |
 
 ---
 
@@ -142,4 +182,4 @@ Cited answers, edge case handling, structured output.
 | `BOOKSHELF_API_URL` | `http://localhost:8010` | Base URL of the bookshelf REST API. |
 | `MODEL` | `claude-sonnet-4-6` | Claude model to use. |
 | `MAX_ITERATIONS` | `10` | Max tool-call rounds before the agent stops. |
-| `PORT` | `8011` | Port this agent's server listens on (Phase 3). |
+| `PORT` | `8011` | Port the web server listens on. |

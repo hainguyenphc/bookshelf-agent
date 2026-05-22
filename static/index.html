@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bookshelf Agent</title>
+  <!-- marked.js for rendering Claude's markdown responses -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #f7f7f8;
+      --surface:    #ffffff;
+      --border:     #e5e7eb;
+      --text:       #111827;
+      --text-muted: #6b7280;
+      --user-bg:    #1d4ed8;
+      --user-text:  #ffffff;
+      --tool-bg:    #f0fdf4;
+      --tool-text:  #166534;
+      --tool-border:#bbf7d0;
+      --accent:     #1d4ed8;
+      --radius:     12px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 1rem; font-weight: 600; }
+    header span { font-size: 0.75rem; color: var(--text-muted); }
+    #new-chat {
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+      color: var(--text);
+    }
+    #new-chat:hover { background: var(--bg); }
+
+    /* ── Messages area ── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      max-width: 800px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Each turn is a wrapper that controls alignment */
+    .turn { display: flex; flex-direction: column; gap: 6px; }
+    .turn.user  { align-items: flex-end; }
+    .turn.assistant { align-items: flex-start; }
+
+    /* Bubble */
+    .bubble {
+      max-width: 75%;
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      line-height: 1.6;
+      font-size: 0.92rem;
+    }
+    .turn.user .bubble {
+      background: var(--user-bg);
+      color: var(--user-text);
+      border-bottom-right-radius: 3px;
+    }
+    .turn.assistant .bubble {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 3px;
+    }
+
+    /* Markdown inside assistant bubble */
+    .bubble h1,.bubble h2,.bubble h3 { margin: 12px 0 6px; font-size: 1em; font-weight: 600; }
+    .bubble p  { margin-bottom: 8px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble ul,.bubble ol { padding-left: 20px; margin-bottom: 8px; }
+    .bubble li { margin-bottom: 2px; }
+    .bubble blockquote {
+      border-left: 3px solid var(--border);
+      padding-left: 10px;
+      color: var(--text-muted);
+      margin: 8px 0;
+    }
+    .bubble code {
+      background: var(--bg);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.88em;
+      font-family: "SF Mono", Menlo, monospace;
+    }
+    .bubble pre {
+      background: var(--bg);
+      padding: 10px 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+    .bubble pre code { background: none; padding: 0; }
+
+    /* Tool call chip shown inside the assistant turn */
+    .tool-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--tool-text);
+      background: var(--tool-bg);
+      border: 1px solid var(--tool-border);
+      border-radius: 20px;
+      padding: 3px 10px;
+    }
+    .tool-chip .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--tool-text);
+      animation: pulse 1s infinite;
+    }
+    .tool-chip.done .dot { animation: none; }
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.3; }
+    }
+
+    /* Streaming cursor */
+    .cursor {
+      display: inline-block;
+      width: 2px; height: 1em;
+      background: var(--text-muted);
+      vertical-align: text-bottom;
+      animation: blink 0.8s steps(1) infinite;
+    }
+    @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+
+    /* Empty state */
+    #empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+    #empty strong { font-size: 1.1rem; color: var(--text); }
+
+    /* ── Input area ── */
+    #input-area {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 14px 16px;
+      flex-shrink: 0;
+    }
+    #input-area form {
+      max-width: 800px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    #input {
+      flex: 1;
+      resize: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.92rem;
+      font-family: inherit;
+      line-height: 1.5;
+      max-height: 160px;
+      overflow-y: auto;
+      outline: none;
+    }
+    #input:focus { border-color: var(--accent); }
+    #send {
+      padding: 10px 18px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      cursor: pointer;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+    #send:disabled { opacity: 0.5; cursor: default; }
+    #send:hover:not(:disabled) { background: #1e40af; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Bookshelf Agent</h1>
+    <span id="session-label"></span>
+  </div>
+  <button id="new-chat">New chat</button>
+</header>
+
+<div id="messages">
+  <div id="empty">
+    <strong>Bookshelf Agent</strong>
+    <span>Ask anything about your books</span>
+  </div>
+</div>
+
+<div id="input-area">
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Ask about your books…"></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</div>
+
+<script>
+  // ── Session management ──────────────────────────────────────────────────
+  // A session ID is generated once per browser and stored in localStorage.
+  // It maps to a messages list on the server so conversation history
+  // persists across questions within the same session.
+  let sessionId = localStorage.getItem('sessionId');
+  if (!sessionId) {
+    sessionId = crypto.randomUUID();
+    localStorage.setItem('sessionId', sessionId);
+  }
+  document.getElementById('session-label').textContent =
+    'session ' + sessionId.slice(0, 8);
+
+  // ── New chat ────────────────────────────────────────────────────────────
+  document.getElementById('new-chat').addEventListener('click', async () => {
+    await fetch(`/session/${sessionId}`, { method: 'DELETE' });
+    sessionId = crypto.randomUUID();
+    localStorage.setItem('sessionId', sessionId);
+    document.getElementById('session-label').textContent =
+      'session ' + sessionId.slice(0, 8);
+    document.getElementById('messages').innerHTML =
+      '<div id="empty"><strong>Bookshelf Agent</strong><span>Ask anything about your books</span></div>';
+  });
+
+  // ── Auto-resize textarea ────────────────────────────────────────────────
+  const textarea = document.getElementById('input');
+  textarea.addEventListener('input', () => {
+    textarea.style.height = 'auto';
+    textarea.style.height = textarea.scrollHeight + 'px';
+  });
+
+  // ── Submit on Enter (Shift+Enter for newline) ───────────────────────────
+  textarea.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      document.getElementById('form').requestSubmit();
+    }
+  });
+
+  // ── Send a message ──────────────────────────────────────────────────────
+  document.getElementById('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const question = textarea.value.trim();
+    if (!question) return;
+
+    // Clear empty state on first message
+    const empty = document.getElementById('empty');
+    if (empty) empty.remove();
+
+    textarea.value = '';
+    textarea.style.height = 'auto';
+    document.getElementById('send').disabled = true;
+
+    // Append user bubble
+    appendTurn('user', question);
+
+    // Create an empty assistant turn that we'll fill as SSE events arrive
+    const { turn, bubble } = createAssistantTurn();
+    let rawMarkdown = '';
+    let cursor = document.createElement('span');
+    cursor.className = 'cursor';
+    bubble.appendChild(cursor);
+
+    // ── Stream the response via SSE ───────────────────────────────────────
+    // The native EventSource API only supports GET. Since we POST the
+    // message as JSON, we use fetch + ReadableStream instead.
+    const response = await fetch(`/chat/${sessionId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: question }),
+    });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      // Accumulate chunks and split on SSE line boundaries.
+      // A chunk may contain partial lines, so we keep an incomplete
+      // line in `buffer` and only process complete lines.
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop(); // last element may be incomplete
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const event = JSON.parse(line.slice(6));
+
+        if (event.type === 'text') {
+          // Accumulate raw markdown, re-render the whole bubble each time.
+          // This handles markdown that spans multiple tokens (e.g. **bold**).
+          rawMarkdown += event.content;
+          cursor.remove();
+          bubble.innerHTML = marked.parse(rawMarkdown);
+          bubble.appendChild(cursor);
+          scrollToBottom();
+
+        } else if (event.type === 'tool_call') {
+          // Show a pulsing chip for the active tool call.
+          const label = formatToolName(event.name, event.input);
+          const chip = document.createElement('div');
+          chip.className = 'tool-chip';
+          chip.dataset.tool = event.name;
+          chip.innerHTML = `<span class="dot"></span><span>${label}</span>`;
+          turn.insertBefore(chip, bubble);
+
+        } else if (event.type === 'tool_result') {
+          // Mark the chip as done (stops the pulsing animation).
+          const chip = turn.querySelector(`.tool-chip[data-tool="${event.name}"]`);
+          if (chip) chip.classList.add('done');
+
+        } else if (event.type === 'done') {
+          cursor.remove();
+          // Final render — ensure markdown is fully parsed
+          bubble.innerHTML = marked.parse(rawMarkdown);
+          scrollToBottom();
+
+        } else if (event.type === 'error') {
+          cursor.remove();
+          bubble.textContent += '\n[Error: ' + event.content + ']';
+        }
+      }
+    }
+
+    cursor.remove();
+    document.getElementById('send').disabled = false;
+    textarea.focus();
+  });
+
+  // ── Helpers ─────────────────────────────────────────────────────────────
+
+  function appendTurn(role, text) {
+    const turn = document.createElement('div');
+    turn.className = `turn ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    turn.appendChild(bubble);
+    document.getElementById('messages').appendChild(turn);
+    scrollToBottom();
+    return { turn, bubble };
+  }
+
+  function createAssistantTurn() {
+    const turn = document.createElement('div');
+    turn.className = 'turn assistant';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    turn.appendChild(bubble);
+    document.getElementById('messages').appendChild(turn);
+    scrollToBottom();
+    return { turn, bubble };
+  }
+
+  // Map tool names + input to human-readable chip labels
+  function formatToolName(name, input) {
+    const labels = {
+      search_books_metadata: () => `Searching catalog: "${input.query}"`,
+      search_book_contents:  () => `Searching contents: "${input.query}"`,
+      list_books:            () => `Listing books${input.genre ? ` (${input.genre})` : ''}`,
+      get_book:              () => `Fetching book #${input.book_id}`,
+    };
+    return (labels[name] || (() => name))();
+  }
+
+  function scrollToBottom() {
+    const el = document.getElementById('messages');
+    el.scrollTop = el.scrollHeight;
+  }
+</script>
+</body>
+</html>
