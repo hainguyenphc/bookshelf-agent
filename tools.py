@@ -6,14 +6,14 @@ BOOKSHELF_API_URL = os.environ.get("BOOKSHELF_API_URL", "http://localhost:8010")
 # ---------------------------------------------------------------------------
 # Tool schemas
 #
-# This list is passed directly to the Claude API. Each entry tells Claude:
-#   - name:         what to call the tool (must match the key you dispatch on)
-#   - description:  when and why to use it — Claude's only guide for deciding
-#                   whether to call this tool. Write it like documentation for
-#                   a teammate who has never seen your codebase.
-#   - input_schema: a JSON Schema object describing the arguments Claude must
-#                   provide when calling the tool. Claude uses this to know
-#                   what fields to fill in and what types they must be.
+# Every entry in this list is a contract Claude reads before deciding what to
+# do. The description is the most important field — it is Claude's only guide
+# for choosing between tools. Be specific: describe WHEN to use the tool, not
+# just what it does.
+#
+# input_schema follows JSON Schema. "required" lists the fields Claude must
+# always provide. Fields outside "required" are optional and Claude will only
+# include them when it judges them useful.
 # ---------------------------------------------------------------------------
 
 TOOLS = [
@@ -21,15 +21,16 @@ TOOLS = [
         "name": "search_books_metadata",
         "description": (
             "Search the book catalog by keyword. Matches against title and author. "
-            "Use this to find books relevant to a topic or written by a specific author. "
-            "Returns a list of matching books with their metadata (title, author, year, genre, etc.)."
+            "Use this first when you need to find which books exist on a topic or by "
+            "a specific author. Returns metadata only (title, author, year, genre) — "
+            "no content. Follow up with search_book_contents to read what the books say."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "The search term. Case-insensitive, partial match.",
+                    "description": "Search term. Case-insensitive, partial match against title and author.",
                 },
                 "limit": {
                     "type": "integer",
@@ -38,23 +39,126 @@ TOOLS = [
             },
             "required": ["query"],
         },
-    }
+    },
+    {
+        "name": "list_books",
+        "description": (
+            "Browse the full catalog with optional filters. Use this when you want to "
+            "explore what books are available in a specific genre or language, or when "
+            "you need a broad overview rather than a keyword search. "
+            "Returns metadata only — no content."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "genre": {
+                    "type": "string",
+                    "description": "Exact match on genre (e.g. 'Psychology', 'Fiction').",
+                },
+                "language": {
+                    "type": "string",
+                    "description": "Exact match on language (e.g. 'English').",
+                },
+                "author": {
+                    "type": "string",
+                    "description": "Partial match on author name.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return. Defaults to 20.",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "get_book",
+        "description": (
+            "Fetch the full metadata for a single book by its numeric ID. "
+            "Use this when you already know the book's ID from a previous search "
+            "and need its complete details."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "book_id": {
+                    "type": "integer",
+                    "description": "The numeric ID of the book.",
+                },
+            },
+            "required": ["book_id"],
+        },
+    },
+    {
+        "name": "search_book_contents",
+        "description": (
+            "Semantic search across the full text of all ingested books. "
+            "Use this to find passages, arguments, or ideas — not just titles. "
+            "Unlike search_books_metadata which matches keywords in titles, this "
+            "understands meaning: searching 'managing stress' will find passages "
+            "about coping with anxiety even if those words don't appear verbatim. "
+            "Returns ranked passages with the book title, author, and relevance score."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Natural-language question or phrase to search for.",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "description": "Number of passages to return. Defaults to 5.",
+                },
+            },
+            "required": ["query"],
+        },
+    },
 ]
 
 
 # ---------------------------------------------------------------------------
 # Execution functions
 #
-# These are called by YOUR code — not by Claude. Claude only produces a
-# tool_use block that says "call search_books_metadata with these arguments".
-# It's your agent loop that reads that block and calls this function.
+# These are called by the agent loop — not by Claude. Claude only produces a
+# tool_use block naming the tool and its arguments. The loop reads that block
+# and calls the matching function below.
 # ---------------------------------------------------------------------------
 
 def search_books_metadata(query: str, limit: int = 10) -> list[dict]:
-    """Hit the bookshelf REST API and return matching books."""
+    response = httpx.get(f"{BOOKSHELF_API_URL}/books", params={"q": query, "limit": limit})
+    response.raise_for_status()
+    return response.json()
+
+
+def list_books(
+    genre: str = None,
+    language: str = None,
+    author: str = None,
+    limit: int = 20,
+) -> list[dict]:
+    params = {"limit": limit}
+    if genre:
+        params["genre"] = genre
+    if language:
+        params["language"] = language
+    if author:
+        params["author"] = author
+    response = httpx.get(f"{BOOKSHELF_API_URL}/books", params=params)
+    response.raise_for_status()
+    return response.json()
+
+
+def get_book(book_id: int) -> dict:
+    response = httpx.get(f"{BOOKSHELF_API_URL}/books/{book_id}")
+    response.raise_for_status()
+    return response.json()
+
+
+def search_book_contents(query: str, top_k: int = 5) -> list[dict]:
     response = httpx.get(
-        f"{BOOKSHELF_API_URL}/books",
-        params={"q": query, "limit": limit},
+        f"{BOOKSHELF_API_URL}/search/contents",
+        params={"q": query, "top_k": top_k},
     )
     response.raise_for_status()
     return response.json()
@@ -63,12 +167,18 @@ def search_books_metadata(query: str, limit: int = 10) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Dispatcher
 #
-# A single entry point for the agent loop to call. Maps a tool name (string)
-# to its execution function. As we add more tools in later phases, we add
-# entries here — the loop itself never needs to change.
+# The agent loop calls execute(name, input) for every tool_use block Claude
+# returns. Adding a new tool means adding it to TOOLS above and adding one
+# line here — the loop never needs to change.
 # ---------------------------------------------------------------------------
 
 def execute(tool_name: str, tool_input: dict):
     if tool_name == "search_books_metadata":
         return search_books_metadata(**tool_input)
+    if tool_name == "list_books":
+        return list_books(**tool_input)
+    if tool_name == "get_book":
+        return get_book(**tool_input)
+    if tool_name == "search_book_contents":
+        return search_book_contents(**tool_input)
     raise ValueError(f"Unknown tool: {tool_name!r}")
