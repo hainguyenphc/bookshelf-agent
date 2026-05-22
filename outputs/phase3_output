@@ -1,0 +1,89 @@
+Question: What do my books say about building resilience under stress?
+
+============================================================
+ITERATION 1
+============================================================
+Sending 1 message(s) to Claude...
+
+stop_reason : tool_use
+content blocks: ['tool_use']
+
+Tool call detected:
+  name  : search_book_contents
+  id    : toolu_01FAWmhEZLjRc6CgLoJVTGGF
+  input : {
+    "query": "building resilience under stress",
+    "top_k": 8
+}
+
+Tool result (8 item(s)):
+[
+    {
+        "book_title": "Good Anxiety",
+        "author": "Wendy Suzuki",
+        "chunk_index": 44,
+        "text": "\u2019 s stress response through relaxation techniques, we build our resilience. when we eat right, get enough sleep, and exercise, we boost our physical resilience and in turn, support our psychological resilience. in essence, because our brain - bodies are wired to adapt, we can build resilience of brain, body, and mind. when confronted with setbacks, failure, or sadness we can actively choose to find opportunities to optimize our stress response. sometimes this entails
+
+============================================================
+ITERATION 2
+============================================================
+Sending 3 message(s) to Claude...
+
+stop_reason : end_turn
+content blocks: ['text']
+
+Claude finished. Extracting final answer...
+
+============================================================
+FINAL ANSWER
+============================================================
+## Building Resilience Under Stress
+
+Your library has rich coverage of this topic, primarily through **"Good Anxiety" by Wendy Suzuki**. Here's what it says:
+
+---
+
+### What Resilience Is
+
+Suzuki defines resilience as *"the ability to adapt and recover from hardship in our lives,"* grounded in our brain's natural plasticity. She frames it not as a fixed trait, but as something actively cultivated:
+
+> *"Resilience is not an either/or. It is not only a dynamic system of interacting brain-body signals that protects us as a survival mechanism by coming to our rescue in the hardest of times but is also a daily awareness, energy, and resourcefulness that we actively cultivate and strengthen."*
+— *Good Anxiety*, Wendy Suzuki
+
+---
+
+### How to Build Resilience
+
+Suzuki outlines several concrete, science-backed strategies:
+
+1. **Physical health**: Eating right, sleeping enough, and especially **exercising** boost physical resilience, which in turn supports psychological resilience.
+2. **Relaxation techniques**: Dialing down the body's stress response through relaxation directly builds resilience.
+3. **Cognitive flexibility**: Learning to think flexibly and refusing to define yourself by your failures is a key pillar.
+4. **Social support**: Seeking caring relationships buffers the impact of stress and is itself a form of resilience.
+5. **Mindfulness**: Meditation and mindful practices act as a *"prophylactic against anxiety and depression"* and build psychological resilience.
+6. **Altruism**: Prosocial behavior triggers dopamine and *"promotes recovery from trauma,"* making it a powerful resilience booster.
+7. **Optimism & humor**: Both have been shown to reduce anxiety and quicken recovery from stressful events.
+
+---
+
+### Stress as a Feature, Not a Bug
+
+Crucially, Suzuki argues that stress and resilience are inseparable:
+
+> *"Stress is not only an inevitable fact of our lives but also something we are designed to deal with; in fact, stress is what forces us to adapt, learn, and evolve, both as individuals and a species."*
+— *Good Anxiety*, Wendy Suzuki
+
+This concept is called **stress inoculation** in neuroscience — going through hard things is precisely what builds the capacity to survive them.
+
+---
+
+### The Role of Anxiety Itself
+
+Interestingly, Suzuki argues that anxiety, rather than being purely harmful, can *fuel* resilience:
+
+> *"Anxiety helps build up our resilience stores; anxiety also alerts us to the need for recovery and self-care."*
+— *Good Anxiety*, Wendy Suzuki
+
+---
+
+**In summary**, your library's primary source on this topic — *Good Anxiety* by Wendy Suzuki — presents resilience as a dynamic, learnable skill built through physical self-care, flexible thinking, social connection, mindfulness, and even the productive use of stress and anxiety itself.
