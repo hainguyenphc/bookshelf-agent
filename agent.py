@@ -1,11 +1,13 @@
-"""Phase 1 — bare-minimum agentic loop with a single tool.
+"""Bookshelf research agent — agentic loop with client-defined tool use.
 
-Goal: understand what tool_use and tool_result actually look like in the
-message array, and how the loop runs until Claude signals it is done.
+Phases:
+  1 (tag: phase-1) — single tool, bare loop, learn message structure
+  2 (tag: phase-2) — four tools, Claude chains them autonomously
+  3 (current)      — system prompt, tool error handling, cited answers
 
 Run:
-    python agent.py "What books do you have about anxiety?"
-    python agent.py "Find books by Wendy Suzuki"
+    python agent.py "What do my books say about building resilience?"
+    python agent.py "Compare what my books say about stress and anxiety"
 """
 
 import json
@@ -30,6 +32,36 @@ client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
 
 
 # ---------------------------------------------------------------------------
+# System prompt
+#
+# A system prompt is a privileged instruction layer that sits above the
+# conversation. Unlike messages, it is never part of the turn-by-turn history
+# — it is passed as a separate `system` parameter to the API and persists
+# for the entire session.
+#
+# It is Claude's behavioral contract: you define how it should reason, what
+# format the answer should take, and what to do when it can't find something.
+# Tool descriptions tell Claude WHAT tools exist; the system prompt tells
+# Claude HOW to behave overall.
+#
+# Practical rule: if an instruction applies to every response (always cite
+# sources, always be concise, always use markdown), put it in the system
+# prompt. If it only applies to a specific tool call, put it in the tool
+# description.
+# ---------------------------------------------------------------------------
+
+SYSTEM_PROMPT = """You are a research assistant for a personal book library.
+
+When answering questions:
+- Always search the library before answering. Never answer from your own knowledge alone.
+- Cite your sources. For every claim, reference the book title and author.
+- If you quote or closely paraphrase a passage, include it as a blockquote.
+- If you cannot find relevant information in the library, say so clearly — do not invent.
+- Structure your answer with markdown headers when the response covers multiple points.
+- Be concise. Prefer one well-cited paragraph over three vague ones."""
+
+
+# ---------------------------------------------------------------------------
 # The agentic loop
 # ---------------------------------------------------------------------------
 
@@ -49,16 +81,16 @@ def run(question: str) -> str:
         # ------------------------------------------------------------------
         # API call
         #
-        # We pass:
-        #   model    — which Claude model to use
-        #   max_tokens — cap on Claude's response length
-        #   tools    — the list of tool schemas from tools.py. This is how
-        #              Claude learns what tools exist and when to use them.
-        #   messages — the full conversation history so far
+        # Phase 3 adds two things compared to Phase 2:
+        #   system     — the system prompt defined above. Passed as a
+        #                dedicated parameter, not inside messages.
+        #   max_tokens — increased from 1024 to 4096 to allow detailed
+        #                cited answers without getting cut off mid-response.
         # ------------------------------------------------------------------
         response = client.messages.create(
             model=MODEL,
-            max_tokens=1024,
+            max_tokens=4096,
+            system=SYSTEM_PROMPT,
             tools=TOOLS,
             messages=messages,
         )
@@ -108,19 +140,42 @@ def run(question: str) -> str:
                 print(f"  id    : {block.id}")
                 print(f"  input : {json.dumps(block.input, indent=4)}")
 
-                # Call the actual Python function.
-                result = execute(block.name, block.input)
-
-                print(f"\nTool result ({len(result)} item(s)):")
-                print(json.dumps(result, indent=4)[:600])  # truncate long output
+                # ----------------------------------------------------------
+                # Tool error handling (new in Phase 3)
+                #
+                # In Phase 2 the execute() call was bare — any exception
+                # (404, network timeout, bad arguments) would crash the loop.
+                #
+                # Phase 3 wraps it in try/except. On failure we build a
+                # tool_result with is_error=True instead of crashing.
+                #
+                # The is_error flag tells Claude "this tool call failed".
+                # Claude reads the error message and can adapt: retry with
+                # different arguments, try a different tool, or tell the user
+                # the information wasn't available.
+                #
+                # Without this, one bad tool call kills the entire agent.
+                # With it, the agent degrades gracefully.
+                # ----------------------------------------------------------
+                try:
+                    result   = execute(block.name, block.input)
+                    is_error = False
+                    content  = json.dumps(result)
+                    print(f"\nTool result ({len(result)} item(s)):")
+                    print(json.dumps(result, indent=4)[:600])
+                except Exception as exc:
+                    is_error = True
+                    content  = f"Tool error: {exc}"
+                    print(f"\nTool error: {exc}")
 
                 # Each result must be wrapped in a tool_result block that
                 # references the tool_use id. This is how Claude knows which
                 # call produced which result.
                 tool_results.append({
-                    "type": "tool_result",
+                    "type":        "tool_result",
                     "tool_use_id": block.id,   # must match the tool_use id exactly
-                    "content": json.dumps(result),
+                    "content":     content,
+                    "is_error":    is_error,   # Phase 3: signals failure to Claude
                 })
 
             # Step C: append all tool results as a new "user" turn.
@@ -149,7 +204,7 @@ def run(question: str) -> str:
 if __name__ == "__main__":
     question = " ".join(sys.argv[1:]).strip()
     if not question:
-        question = "What books do you have about anxiety?"
+        question = "What do my books say about building resilience under stress?"
 
     print(f"Question: {question}")
     answer = run(question)
